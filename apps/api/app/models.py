@@ -68,6 +68,45 @@ class Label(Base):
     color: Mapped[str | None] = mapped_column(String(16), nullable=True)
 
 
+class BoardColumn(Base):
+    __tablename__ = "board_columns"
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    key: Mapped[str] = mapped_column(String(32))
+    position: Mapped[int] = mapped_column(Integer)
+    wip_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    is_done: Mapped[bool] = mapped_column(default=False)
+
+
+class PomodoroKind(StrEnum):
+    WORK = "work"
+    SHORT_BREAK = "short_break"
+    LONG_BREAK = "long_break"
+
+
+class PomodoroStatus(StrEnum):
+    PLANNED = "planned"
+    RUNNING = "running"
+    PAUSED = "paused"
+    COMPLETED = "completed"
+    CANCELLED = "cancelled"
+
+
+class PomodoroSession(Base):
+    __tablename__ = "pomodoro_sessions"
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    task_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("tasks.id", ondelete="SET NULL"), nullable=True, index=True)
+    kind: Mapped[PomodoroKind] = mapped_column(String(24), default=PomodoroKind.WORK)
+    status: Mapped[PomodoroStatus] = mapped_column(String(16), default=PomodoroStatus.PLANNED, index=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    paused_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    planned_seconds: Mapped[int] = mapped_column(Integer)
+    actual_seconds: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class Task(Base):
     __tablename__ = "tasks"
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)

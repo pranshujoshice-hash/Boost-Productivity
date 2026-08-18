@@ -2,6 +2,8 @@ const baseUrl = import.meta.env.VITE_API_URL ?? "http://localhost:8000/api/v1";
 
 export type Task = { id: string; title: string; description: string | null; status: string; priority: string; due_at: string | null; archived_at: string | null; project_id: string | null; label_ids: string[] };
 export type TaskFilters = { status?: string; priority?: string; query?: string; sort?: string; direction?: string; includeArchived?: boolean };
+export type BoardColumn = { id: string; name: string; key: string; position: number; wip_limit: number | null; is_done: boolean };
+export type Pomodoro = { id: string; task_id: string | null; kind: string; status: "running" | "paused" | "completed" | "cancelled"; started_at: string | null; planned_seconds: number; actual_seconds: number };
 export type TokenPair = { access_token: string; refresh_token: string; token_type: "bearer" };
 
 async function request(path: string, init: RequestInit): Promise<Response> {
@@ -52,3 +54,17 @@ export async function restoreTask(accessToken: string, id: string): Promise<Task
   const response = await request(`/tasks/${id}/restore`, { method: "POST", headers: { Authorization: `Bearer ${accessToken}` } });
   return response.json();
 }
+
+export async function getBoard(accessToken: string): Promise<BoardColumn[]> {
+  const response = await request("/board", { headers: { Authorization: `Bearer ${accessToken}` } });
+  return response.json();
+}
+
+export async function moveTask(accessToken: string, id: string, status: string, position: number): Promise<Task> {
+  const response = await request(`/tasks/${id}/move`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` }, body: JSON.stringify({ status, position }) });
+  return response.json();
+}
+
+export async function getPomodoros(accessToken: string): Promise<Pomodoro[]> { const response = await request("/pomodoros", { headers: { Authorization: `Bearer ${accessToken}` } }); return response.json(); }
+export async function startPomodoro(accessToken: string, taskId: string | null, plannedSeconds: number): Promise<Pomodoro> { const response = await request("/pomodoros", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` }, body: JSON.stringify({ task_id: taskId, planned_seconds: plannedSeconds }) }); return response.json(); }
+export async function pomodoroAction(accessToken: string, id: string, action: "pause" | "resume" | "complete" | "cancel"): Promise<Pomodoro> { const response = await request(`/pomodoros/${id}/${action}`, { method: "POST", headers: { Authorization: `Bearer ${accessToken}` } }); return response.json(); }

@@ -10,10 +10,11 @@ from app.core.security import (
 )
 from app.db import get_db
 from app.dependencies import get_current_user
-from app.models import Label, Priority, Project, RefreshToken, Task, TaskStatus, User, task_labels
-from app.schemas import LabelCreate, LabelRead, LoginRequest, ProjectCreate, ProjectRead, RefreshRequest, TaskCreate, TaskRead, TaskUpdate, TokenPair, UserCreate, UserRead
+from app.models import BoardColumn, Label, PomodoroSession, PomodoroStatus, Priority, Project, RefreshToken, Task, TaskStatus, User, task_labels
+from app.schemas import BoardColumnRead, LabelCreate, LabelRead, LoginRequest, PomodoroCreate, PomodoroRead, ProjectCreate, ProjectRead, RefreshRequest, TaskCreate, TaskMove, TaskRead, TaskUpdate, TokenPair, UserCreate, UserRead
 
 router = APIRouter(prefix="/api/v1")
+DEFAULT_COLUMNS = [("Backlog", TaskStatus.BACKLOG, False), ("To Do", TaskStatus.TODO, False), ("In Progress", TaskStatus.IN_PROGRESS, False), ("Blocked", TaskStatus.BLOCKED, False), ("Done", TaskStatus.DONE, True)]
 
 
 def issue_tokens(user: User, db: Session) -> TokenPair:
@@ -121,6 +122,15 @@ def owned_task(task_id: str, user: User, db: Session) -> Task:
     return task
 
 
+def ensure_default_columns(user: User, db: Session) -> list[BoardColumn]:
+    columns = list(db.scalars(select(BoardColumn).where(BoardColumn.user_id == user.id).order_by(BoardColumn.position)))
+    if not columns:
+        columns = [BoardColumn(user_id=user.id, name=name, key=key.value, position=index, is_done=is_done) for index, (name, key, is_done) in enumerate(DEFAULT_COLUMNS)]
+        db.add_all(columns)
+        db.commit()
+    return columns
+
+
 @router.patch("/tasks/{task_id}", response_model=TaskRead)
 def update_task(task_id: str, payload: TaskUpdate, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> Task:
     task = owned_task(task_id, user, db)
@@ -144,6 +154,31 @@ def update_task(task_id: str, payload: TaskUpdate, user: User = Depends(get_curr
 def complete_task(task_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> Task:
     task = owned_task(task_id, user, db)
     task.status = TaskStatus.DONE
+    db.commit()
+    db.refresh(task)
+    return task
+
+
+@router.get("/board", response_model=list[BoardColumnRead])
+def get_board(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> list[BoardColumn]:
+    return ensure_default_columns(user, db)
+
+
+@router.post("/tasks/{task_id}/move", response_model=TaskRead)
+def move_task(task_id: str, payload: TaskMove, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> Task:
+    task = owned_task(task_id, user, db)
+    ensure_default_columns(user, db)
+    target_tasks = list(db.scalars(select(Task).where(Task.user_id == user.id, Task.status == payload.status, Task.archived_at.is_(None)).order_by(Task.position)))
+    if task.status == payload.status:
+        target_tasks = [item for item in target_tasks if item.id != task.id]
+    else:
+        source_tasks = list(db.scalars(select(Task).where(Task.user_id == user.id, Task.status == task.status, Task.archived_at.is_(None)).order_by(Task.position)))
+        for index, item in enumerate(source_tasks):
+            item.position = index
+    target_tasks.insert(min(payload.position, len(target_tasks)), task)
+    task.status = payload.status
+    for index, item in enumerate(target_tasks):
+        item.position = index
     db.commit()
     db.refresh(task)
     return task
@@ -191,3 +226,86 @@ def create_label(payload: LabelCreate, user: User = Depends(get_current_user), d
     db.commit()
     db.refresh(label)
     return label
+
+
+def owned_pomodoro(session_id: str, user: User, db: Session) -> PomodoroSession:
+    session = db.scalar(select(PomodoroSession).where(PomodoroSession.id == session_id, PomodoroSession.user_id == user.id))
+    if session is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Pomodoro session not found")
+    return session
+
+
+def checkpoint_running_session(session: PomodoroSession, now: datetime) -> None:
+    if session.status == PomodoroStatus.RUNNING and session.started_at is not None:
+        session.actual_seconds = min(session.planned_seconds, session.actual_seconds + max(0, int((now - session.started_at).total_seconds())))
+        session.started_at = now
+
+
+@router.get("/pomodoros", response_model=list[PomodoroRead])
+def list_pomodoros(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> list[PomodoroSession]:
+    return list(db.scalars(select(PomodoroSession).where(PomodoroSession.user_id == user.id).order_by(PomodoroSession.ended_at.desc(), PomodoroSession.started_at.desc())))
+
+
+@router.post("/pomodoros", response_model=PomodoroRead, status_code=status.HTTP_201_CREATED)
+def start_pomodoro(payload: PomodoroCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> PomodoroSession:
+    if payload.task_id is not None:
+        owned_task(str(payload.task_id), user, db)
+    active = db.scalar(select(PomodoroSession).where(PomodoroSession.user_id == user.id, PomodoroSession.status.in_([PomodoroStatus.RUNNING, PomodoroStatus.PAUSED])))
+    if active is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Pause, complete, or cancel the active Pomodoro first")
+    now = datetime.now(UTC)
+    session = PomodoroSession(user_id=user.id, task_id=payload.task_id, kind=payload.kind, status=PomodoroStatus.RUNNING, started_at=now, planned_seconds=payload.planned_seconds)
+    db.add(session)
+    db.commit()
+    db.refresh(session)
+    return session
+
+
+@router.post("/pomodoros/{session_id}/pause", response_model=PomodoroRead)
+def pause_pomodoro(session_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> PomodoroSession:
+    session = owned_pomodoro(session_id, user, db)
+    if session.status != PomodoroStatus.RUNNING:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Only running sessions can be paused")
+    now = datetime.now(UTC)
+    checkpoint_running_session(session, now)
+    session.status, session.paused_at = PomodoroStatus.PAUSED, now
+    db.commit()
+    db.refresh(session)
+    return session
+
+
+@router.post("/pomodoros/{session_id}/resume", response_model=PomodoroRead)
+def resume_pomodoro(session_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> PomodoroSession:
+    session = owned_pomodoro(session_id, user, db)
+    if session.status != PomodoroStatus.PAUSED:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Only paused sessions can be resumed")
+    session.status, session.started_at, session.paused_at = PomodoroStatus.RUNNING, datetime.now(UTC), None
+    db.commit()
+    db.refresh(session)
+    return session
+
+
+@router.post("/pomodoros/{session_id}/complete", response_model=PomodoroRead)
+def complete_pomodoro(session_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> PomodoroSession:
+    session = owned_pomodoro(session_id, user, db)
+    if session.status not in [PomodoroStatus.RUNNING, PomodoroStatus.PAUSED]:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Only active sessions can be completed")
+    now = datetime.now(UTC)
+    checkpoint_running_session(session, now)
+    session.status, session.ended_at = PomodoroStatus.COMPLETED, now
+    db.commit()
+    db.refresh(session)
+    return session
+
+
+@router.post("/pomodoros/{session_id}/cancel", response_model=PomodoroRead)
+def cancel_pomodoro(session_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> PomodoroSession:
+    session = owned_pomodoro(session_id, user, db)
+    if session.status not in [PomodoroStatus.RUNNING, PomodoroStatus.PAUSED]:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Only active sessions can be cancelled")
+    now = datetime.now(UTC)
+    checkpoint_running_session(session, now)
+    session.status, session.ended_at = PomodoroStatus.CANCELLED, now
+    db.commit()
+    db.refresh(session)
+    return session

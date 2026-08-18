@@ -16,6 +16,6 @@ pnpm install
 pnpm dev
 ```
 
-Open `http://localhost:5173`. The web client uses `VITE_API_URL` when provided; otherwise it connects to the local API at `http://localhost:8000/api/v1`.
+Open `http://localhost:5174`. The web client uses `VITE_API_URL` when provided; otherwise it connects to the local API at `http://localhost:8000/api/v1`.
 
 The current vertical slice provides account registration, login, refresh-token rotation, logout, and protected task CRUD.

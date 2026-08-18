@@ -11,7 +11,7 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     access_token_minutes: int = 15
     refresh_token_days: int = 30
-    web_origins: str = "http://localhost:5173"
+    web_origins: str = "http://localhost:5174"
 
     @property
     def cors_origins(self) -> list[str]:
