@@ -1,9 +1,11 @@
 const baseUrl = import.meta.env.VITE_API_URL ?? "http://localhost:8000/api/v1";
 
-export type Task = { id: string; title: string; description: string | null; status: string; priority: string; due_at: string | null; archived_at: string | null; project_id: string | null; label_ids: string[] };
+export type Task = { id: string; title: string; description: string | null; status: string; priority: string; due_at: string | null; estimate_minutes: number | null; archived_at: string | null; created_at: string; updated_at: string; project_id: string | null; label_ids: string[] };
 export type TaskFilters = { status?: string; priority?: string; query?: string; sort?: string; direction?: string; includeArchived?: boolean };
 export type BoardColumn = { id: string; name: string; key: string; position: number; wip_limit: number | null; is_done: boolean };
 export type Pomodoro = { id: string; task_id: string | null; kind: string; status: "running" | "paused" | "completed" | "cancelled"; started_at: string | null; planned_seconds: number; actual_seconds: number };
+export type Project = { id: string; name: string; color: string | null };
+export type Label = { id: string; name: string; color: string | null };
 export type TokenPair = { access_token: string; refresh_token: string; token_type: "bearer" };
 
 async function request(path: string, init: RequestInit): Promise<Response> {
@@ -36,12 +38,12 @@ export async function getTasks(accessToken: string, filters: TaskFilters = {}): 
   return response.json();
 }
 
-export async function createTask(accessToken: string, title: string): Promise<Task> {
-  const response = await request("/tasks", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` }, body: JSON.stringify({ title }) });
+export async function createTask(accessToken: string, title: string, description?: string | null, options: Partial<Pick<Task, "status" | "priority" | "due_at" | "estimate_minutes" | "project_id" | "label_ids">> = {}): Promise<Task> {
+  const response = await request("/tasks", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` }, body: JSON.stringify({ title, description: description || null, ...options }) });
   return response.json();
 }
 
-export async function updateTask(accessToken: string, id: string, update: Partial<Pick<Task, "title" | "description" | "status" | "priority">>): Promise<Task> {
+export async function updateTask(accessToken: string, id: string, update: Partial<Pick<Task, "title" | "description" | "status" | "priority" | "due_at" | "project_id" | "label_ids">>): Promise<Task> {
   const response = await request(`/tasks/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` }, body: JSON.stringify(update) });
   return response.json();
 }
@@ -60,6 +62,11 @@ export async function getBoard(accessToken: string): Promise<BoardColumn[]> {
   return response.json();
 }
 
+export async function updateBoardColumn(accessToken: string, id: string, update: { name?: string; wip_limit?: number }): Promise<BoardColumn> {
+  const response = await request(`/board/columns/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` }, body: JSON.stringify(update) });
+  return response.json();
+}
+
 export async function moveTask(accessToken: string, id: string, status: string, position: number): Promise<Task> {
   const response = await request(`/tasks/${id}/move`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` }, body: JSON.stringify({ status, position }) });
   return response.json();
@@ -68,3 +75,7 @@ export async function moveTask(accessToken: string, id: string, status: string, 
 export async function getPomodoros(accessToken: string): Promise<Pomodoro[]> { const response = await request("/pomodoros", { headers: { Authorization: `Bearer ${accessToken}` } }); return response.json(); }
 export async function startPomodoro(accessToken: string, taskId: string | null, plannedSeconds: number): Promise<Pomodoro> { const response = await request("/pomodoros", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` }, body: JSON.stringify({ task_id: taskId, planned_seconds: plannedSeconds }) }); return response.json(); }
 export async function pomodoroAction(accessToken: string, id: string, action: "pause" | "resume" | "complete" | "cancel"): Promise<Pomodoro> { const response = await request(`/pomodoros/${id}/${action}`, { method: "POST", headers: { Authorization: `Bearer ${accessToken}` } }); return response.json(); }
+export async function getProjects(accessToken: string): Promise<Project[]> { const response = await request("/projects", { headers: { Authorization: `Bearer ${accessToken}` } }); return response.json(); }
+export async function createProject(accessToken: string, name: string): Promise<Project> { const response = await request("/projects", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` }, body: JSON.stringify({ name }) }); return response.json(); }
+export async function getLabels(accessToken: string): Promise<Label[]> { const response = await request("/labels", { headers: { Authorization: `Bearer ${accessToken}` } }); return response.json(); }
+export async function createLabel(accessToken: string, name: string, color: string): Promise<Label> { const response = await request("/labels", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` }, body: JSON.stringify({ name, color }) }); return response.json(); }

@@ -11,7 +11,7 @@ from app.core.security import (
 from app.db import get_db
 from app.dependencies import get_current_user
 from app.models import BoardColumn, Label, PomodoroSession, PomodoroStatus, Priority, Project, RefreshToken, Task, TaskStatus, User, task_labels
-from app.schemas import BoardColumnRead, LabelCreate, LabelRead, LoginRequest, PomodoroCreate, PomodoroRead, ProjectCreate, ProjectRead, RefreshRequest, TaskCreate, TaskMove, TaskRead, TaskUpdate, TokenPair, UserCreate, UserRead
+from app.schemas import BoardColumnRead, BoardColumnUpdate, LabelCreate, LabelRead, LoginRequest, PomodoroCreate, PomodoroRead, ProjectCreate, ProjectRead, RefreshRequest, TaskCreate, TaskMove, TaskRead, TaskUpdate, TokenPair, UserCreate, UserRead
 
 router = APIRouter(prefix="/api/v1")
 DEFAULT_COLUMNS = [("Backlog", TaskStatus.BACKLOG, False), ("To Do", TaskStatus.TODO, False), ("In Progress", TaskStatus.IN_PROGRESS, False), ("Blocked", TaskStatus.BLOCKED, False), ("Done", TaskStatus.DONE, True)]
@@ -162,6 +162,18 @@ def complete_task(task_id: str, user: User = Depends(get_current_user), db: Sess
 @router.get("/board", response_model=list[BoardColumnRead])
 def get_board(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> list[BoardColumn]:
     return ensure_default_columns(user, db)
+
+
+@router.patch("/board/columns/{column_id}", response_model=BoardColumnRead)
+def update_board_column(column_id: str, payload: BoardColumnUpdate, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> BoardColumn:
+    column = db.scalar(select(BoardColumn).where(BoardColumn.id == column_id, BoardColumn.user_id == user.id))
+    if column is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Board column not found")
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(column, field, value)
+    db.commit()
+    db.refresh(column)
+    return column
 
 
 @router.post("/tasks/{task_id}/move", response_model=TaskRead)

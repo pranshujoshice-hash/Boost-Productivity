@@ -104,6 +104,11 @@ class BoardColumnRead(BaseModel):
     is_done: bool
 
 
+class BoardColumnUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    wip_limit: int | None = Field(default=None, ge=1)
+
+
 class TaskMove(BaseModel):
     status: TaskStatus
     position: int = Field(ge=0)

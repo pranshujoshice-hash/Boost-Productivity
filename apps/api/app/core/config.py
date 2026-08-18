@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     access_token_minutes: int = 15
     refresh_token_days: int = 30
     web_origins: str = "http://localhost:5174"
+    telegram_bot_token: str = ""
+    telegram_webhook_secret: str = ""
 
     @property
     def cors_origins(self) -> list[str]:
