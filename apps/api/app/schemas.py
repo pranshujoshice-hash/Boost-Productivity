@@ -72,6 +72,7 @@ class TaskRead(BaseModel):
     updated_at: datetime
     project_id: UUID | None
     label_ids: list[UUID] = Field(default_factory=list)
+    label_colors: dict[str, str | None] = Field(default_factory=dict)
 
 
 class ProjectCreate(BaseModel):
@@ -131,3 +132,24 @@ class PomodoroRead(BaseModel):
     ended_at: datetime | None
     planned_seconds: int
     actual_seconds: int
+
+
+class AuditEventRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    entity_type: str
+    entity_id: UUID
+    action: str
+    payload_json: dict
+    created_at: datetime
+
+
+class PreferenceUpdate(BaseModel):
+    view: str = Field(pattern="^(board|list|pomodoro)$")
+    filters_json: dict = Field(default_factory=dict)
+    sort: str = Field(default="created_at", pattern="^(created_at|updated_at|due_at|priority|title|position)$")
+    direction: str = Field(default="desc", pattern="^(asc|desc)$")
+
+
+class PreferenceRead(PreferenceUpdate):
+    model_config = ConfigDict(from_attributes=True)

@@ -10,11 +10,15 @@ from app.core.security import (
 )
 from app.db import get_db
 from app.dependencies import get_current_user
-from app.models import BoardColumn, Label, PomodoroSession, PomodoroStatus, Priority, Project, RefreshToken, Task, TaskStatus, User, task_labels
-from app.schemas import BoardColumnRead, BoardColumnUpdate, LabelCreate, LabelRead, LoginRequest, PomodoroCreate, PomodoroRead, ProjectCreate, ProjectRead, RefreshRequest, TaskCreate, TaskMove, TaskRead, TaskUpdate, TokenPair, UserCreate, UserRead
+from app.models import AuditEvent, BoardColumn, Label, PomodoroSession, PomodoroStatus, Priority, Project, RefreshToken, Task, TaskStatus, User, UserPreference, task_labels
+from app.schemas import AuditEventRead, BoardColumnRead, BoardColumnUpdate, LabelCreate, LabelRead, LoginRequest, PomodoroCreate, PomodoroRead, PreferenceRead, PreferenceUpdate, ProjectCreate, ProjectRead, RefreshRequest, TaskCreate, TaskMove, TaskRead, TaskUpdate, TokenPair, UserCreate, UserRead
 
 router = APIRouter(prefix="/api/v1")
 DEFAULT_COLUMNS = [("Backlog", TaskStatus.BACKLOG, False), ("To Do", TaskStatus.TODO, False), ("In Progress", TaskStatus.IN_PROGRESS, False), ("Blocked", TaskStatus.BLOCKED, False), ("Done", TaskStatus.DONE, True)]
+
+
+def audit(db: Session, user: User, entity_type: str, entity_id, action: str, **payload: object) -> None:
+    db.add(AuditEvent(user_id=user.id, entity_type=entity_type, entity_id=entity_id, action=action, payload_json=payload))
 
 
 def issue_tokens(user: User, db: Session) -> TokenPair:
@@ -110,6 +114,8 @@ def create_task(payload: TaskCreate, user: User = Depends(get_current_user), db:
     max_position = db.scalar(select(Task.position).where(Task.user_id == user.id).order_by(Task.position.desc()).limit(1))
     task = Task(user_id=user.id, position=(max_position or 0) + 1, labels=labels, **data)
     db.add(task)
+    db.flush()
+    audit(db, user, "task", task.id, "created", title=task.title)
     db.commit()
     db.refresh(task)
     return db.scalar(select(Task).where(Task.id == task.id).options(selectinload(Task.labels)))
@@ -120,6 +126,11 @@ def owned_task(task_id: str, user: User, db: Session) -> Task:
     if task is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found")
     return task
+
+
+@router.get("/tasks/{task_id}", response_model=TaskRead)
+def get_task(task_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> Task:
+    return owned_task(task_id, user, db)
 
 
 def ensure_default_columns(user: User, db: Session) -> list[BoardColumn]:
@@ -145,6 +156,7 @@ def update_task(task_id: str, payload: TaskUpdate, user: User = Depends(get_curr
         task.labels = labels
     for field, value in values.items():
         setattr(task, field, value)
+    audit(db, user, "task", task.id, "updated", fields=list(values.keys()))
     db.commit()
     db.refresh(task)
     return task
@@ -154,6 +166,7 @@ def update_task(task_id: str, payload: TaskUpdate, user: User = Depends(get_curr
 def complete_task(task_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> Task:
     task = owned_task(task_id, user, db)
     task.status = TaskStatus.DONE
+    audit(db, user, "task", task.id, "completed")
     db.commit()
     db.refresh(task)
     return task
@@ -191,6 +204,7 @@ def move_task(task_id: str, payload: TaskMove, user: User = Depends(get_current_
     task.status = payload.status
     for index, item in enumerate(target_tasks):
         item.position = index
+    audit(db, user, "task", task.id, "moved", status=payload.status.value, position=payload.position)
     db.commit()
     db.refresh(task)
     return task
@@ -200,6 +214,7 @@ def move_task(task_id: str, payload: TaskMove, user: User = Depends(get_current_
 def archive_task(task_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> None:
     task = owned_task(task_id, user, db)
     task.archived_at = datetime.now(UTC)
+    audit(db, user, "task", task.id, "archived")
     db.commit()
 
 
@@ -207,6 +222,7 @@ def archive_task(task_id: str, user: User = Depends(get_current_user), db: Sessi
 def restore_task(task_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> Task:
     task = owned_task(task_id, user, db)
     task.archived_at = None
+    audit(db, user, "task", task.id, "restored")
     db.commit()
     db.refresh(task)
     return task
@@ -226,6 +242,15 @@ def create_project(payload: ProjectCreate, user: User = Depends(get_current_user
     return project
 
 
+@router.patch("/projects/{project_id}", response_model=ProjectRead)
+def update_project(project_id: str, payload: ProjectCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> Project:
+    project = db.scalar(select(Project).where(Project.id == project_id, Project.user_id == user.id))
+    if project is None: raise HTTPException(status_code=404, detail="Project not found")
+    project.name, project.color = payload.name, payload.color
+    db.commit(); db.refresh(project)
+    return project
+
+
 @router.get("/labels", response_model=list[LabelRead])
 def list_labels(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> list[Label]:
     return list(db.scalars(select(Label).where(Label.user_id == user.id).order_by(Label.name)))
@@ -238,6 +263,24 @@ def create_label(payload: LabelCreate, user: User = Depends(get_current_user), d
     db.commit()
     db.refresh(label)
     return label
+
+
+@router.patch("/labels/{label_id}", response_model=LabelRead)
+def update_label(label_id: str, payload: LabelCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> Label:
+    label = db.scalar(select(Label).where(Label.id == label_id, Label.user_id == user.id))
+    if label is None: raise HTTPException(status_code=404, detail="Label not found")
+    label.name, label.color = payload.name, payload.color
+    db.commit(); db.refresh(label)
+    return label
+
+
+@router.delete("/labels/{label_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_label(label_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> None:
+    label = db.scalar(select(Label).where(Label.id == label_id, Label.user_id == user.id))
+    if label is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Label not found")
+    db.delete(label)
+    db.commit()
 
 
 def owned_pomodoro(session_id: str, user: User, db: Session) -> PomodoroSession:
@@ -268,6 +311,8 @@ def start_pomodoro(payload: PomodoroCreate, user: User = Depends(get_current_use
     now = datetime.now(UTC)
     session = PomodoroSession(user_id=user.id, task_id=payload.task_id, kind=payload.kind, status=PomodoroStatus.RUNNING, started_at=now, planned_seconds=payload.planned_seconds)
     db.add(session)
+    db.flush()
+    audit(db, user, "pomodoro", session.id, "started", task_id=str(session.task_id) if session.task_id else None)
     db.commit()
     db.refresh(session)
     return session
@@ -281,6 +326,7 @@ def pause_pomodoro(session_id: str, user: User = Depends(get_current_user), db: 
     now = datetime.now(UTC)
     checkpoint_running_session(session, now)
     session.status, session.paused_at = PomodoroStatus.PAUSED, now
+    audit(db, user, "pomodoro", session.id, "paused")
     db.commit()
     db.refresh(session)
     return session
@@ -292,6 +338,7 @@ def resume_pomodoro(session_id: str, user: User = Depends(get_current_user), db:
     if session.status != PomodoroStatus.PAUSED:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Only paused sessions can be resumed")
     session.status, session.started_at, session.paused_at = PomodoroStatus.RUNNING, datetime.now(UTC), None
+    audit(db, user, "pomodoro", session.id, "resumed")
     db.commit()
     db.refresh(session)
     return session
@@ -305,6 +352,7 @@ def complete_pomodoro(session_id: str, user: User = Depends(get_current_user), d
     now = datetime.now(UTC)
     checkpoint_running_session(session, now)
     session.status, session.ended_at = PomodoroStatus.COMPLETED, now
+    audit(db, user, "pomodoro", session.id, "completed", actual_seconds=session.actual_seconds)
     db.commit()
     db.refresh(session)
     return session
@@ -318,6 +366,28 @@ def cancel_pomodoro(session_id: str, user: User = Depends(get_current_user), db:
     now = datetime.now(UTC)
     checkpoint_running_session(session, now)
     session.status, session.ended_at = PomodoroStatus.CANCELLED, now
+    audit(db, user, "pomodoro", session.id, "cancelled")
     db.commit()
     db.refresh(session)
     return session
+
+
+@router.get("/audit-events", response_model=list[AuditEventRead])
+def list_audit_events(limit: int = Query(default=50, ge=1, le=200), user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> list[AuditEvent]:
+    return list(db.scalars(select(AuditEvent).where(AuditEvent.user_id == user.id).order_by(AuditEvent.created_at.desc()).limit(limit)))
+
+
+@router.get("/preferences", response_model=PreferenceRead)
+def get_preferences(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> UserPreference:
+    preference = db.get(UserPreference, user.id)
+    if preference is None:
+        preference = UserPreference(user_id=user.id); db.add(preference); db.commit(); db.refresh(preference)
+    return preference
+
+
+@router.put("/preferences", response_model=PreferenceRead)
+def save_preferences(payload: PreferenceUpdate, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> UserPreference:
+    preference = db.get(UserPreference, user.id) or UserPreference(user_id=user.id)
+    preference.view, preference.filters_json, preference.sort, preference.direction = payload.view, payload.filters_json, payload.sort, payload.direction
+    db.add(preference); db.commit(); db.refresh(preference)
+    return preference

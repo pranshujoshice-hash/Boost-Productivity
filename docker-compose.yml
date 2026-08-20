@@ -26,6 +26,19 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  web:
+    build: ./apps/web
+    ports:
+      - "5174:5174"
+    depends_on:
+      api:
+        condition: service_healthy
 
 volumes:
   postgres_data:

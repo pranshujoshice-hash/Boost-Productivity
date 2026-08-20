@@ -1,0 +1,15 @@
+@import url('https://fonts.googleapis.com/css2?family=Work+Sans:wght@400;500;600;700;800&display=swap');
+
+:root { font-family:'Work Sans',Arial,sans-serif; --bg:#FAF5E9; --panel:#fffdf5; --ink:#164329; --muted:#56705f; --line:#d8e1cf; --brand:#009B4D; --soft:#e0f2e6; --danger:#aa4439; --warning:#a48100; }
+body { background:var(--bg); }
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible { outline-color:#FFCC00; }
+.auth-page { background:radial-gradient(circle at 15% 15%,#fff0ad,transparent 35%),var(--bg); }
+.auth-card,.topbar,.filter-bar,.task-list,.task-modal,.command-palette { background:var(--panel); border-color:var(--line); }
+.auth-card .primary,.auth-card .link-button { width:100%; min-height:42px; border-radius:8px; font-size:12px; font-weight:800; }
+.auth-card .primary { background:#009B4D; color:#fff; }
+.auth-card .link-button { margin-top:10px; padding:9px 13px; color:#164329; background:#FFCC00; }
+.sidebar { background:#f4f0e2; border-color:var(--line); }.nav-item.active { background:var(--soft); color:#00783c; }.brand-mark,.primary { background:#009B4D; }.account { background:#164329; }.eyebrow { color:#008b45; }
+.kanban-column { background:#edf1e8; border-color:#e1e8d8; }.kanban-column.over { background:#e0f2e6; border-color:#009B4D; }.kanban-column header .wip-warning { background:#fff1ba; color:#806500; }.command-option:hover { background:var(--soft); color:#00783c; }
+.pomodoro { border-color:#aad7b8; background:linear-gradient(115deg,#fffdf5,#e3f4e9); }.secondary:hover { border-color:#009B4D; color:#00783c; }.filter-clear { color:#00783c; }
+.kanban-card { color:#123925; border-color:#c7d9c8; }.kanban-card small { color:#315d43; }.card-title-row { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; }.priority-high { box-shadow:inset 4px 0 #FFCC00,0 2px 5px #173c2b18; border-color:#d0a900; }.priority-flag { display:inline-grid; place-items:center; flex:0 0 16px; height:16px; border-radius:50%; background:#FFCC00; color:#164329; font-size:11px; font-weight:800; }.card-label { width:max-content; padding:2px 5px; border:1px solid #16432933; border-radius:4px; background:#fff8; color:#164329; font-size:9px; font-weight:800; }
+.pomodoro-actions { display:grid; justify-items:end; gap:10px; }.notify-button { border:1px solid #009B4D; border-radius:8px; padding:7px 10px; background:#fffdf5; color:#00783c; font-size:11px; font-weight:800; }.notify-button.enabled { background:#009B4D; color:#fff; }

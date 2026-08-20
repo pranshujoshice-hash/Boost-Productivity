@@ -8,7 +8,11 @@ API-first task management with a React web client, planned Kanban board, Pomodor
 2. Run `docker compose up --build`.
 3. Open `http://localhost:8000/docs` for the API contract and `http://localhost:8000/health` for health status.
 
-## Start the web client
+## Start the full application
+
+`docker compose up --build` starts PostgreSQL, the API, and the Vite web client. Open `http://localhost:5174`.
+
+## Run the web client separately (optional)
 
 ```powershell
 cd apps/web

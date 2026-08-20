@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Table, Text, Column, func
+from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, Table, Text, Column, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -107,6 +107,26 @@ class PomodoroSession(Base):
     actual_seconds: Mapped[int] = mapped_column(Integer, default=0)
 
 
+class AuditEvent(Base):
+    __tablename__ = "audit_events"
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    entity_type: Mapped[str] = mapped_column(String(32), index=True)
+    entity_id: Mapped[uuid.UUID] = mapped_column(index=True)
+    action: Mapped[str] = mapped_column(String(64))
+    payload_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+
+
+class UserPreference(Base):
+    __tablename__ = "user_preferences"
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    view: Mapped[str] = mapped_column(String(24), default="board")
+    filters_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    sort: Mapped[str] = mapped_column(String(32), default="created_at")
+    direction: Mapped[str] = mapped_column(String(4), default="desc")
+
+
 class Task(Base):
     __tablename__ = "tasks"
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -128,3 +148,7 @@ class Task(Base):
     @property
     def label_ids(self) -> list[uuid.UUID]:
         return [label.id for label in self.labels]
+
+    @property
+    def label_colors(self) -> dict[str, str | None]:
+        return {str(label.id): label.color for label in self.labels}

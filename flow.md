@@ -10,7 +10,7 @@ The MVP is organized around three product flows:
 2. **Kanban** - group the same tasks into persistent workflow columns and move a task between them.
 3. **Focus** - create a server-owned Pomodoro session linked to an optional task.
 
-The intended deployment shape is PostgreSQL + FastAPI API + React/Vite UI. `docker-compose.yml` currently brings up the database and API; the UI is run separately through Vite during development.
+The intended deployment shape is PostgreSQL + FastAPI API + React/Vite UI. `docker-compose.yml` brings up all three services, including the UI on port `5174`.
 
 ## Current status
 
@@ -77,13 +77,8 @@ flowchart LR
 ### Local development commands
 
 ```powershell
-# Terminal 1: API and database (requires Docker)
+# All services: database, API, and web UI (requires Docker)
 docker compose up --build
-
-# Terminal 2: web UI
-cd apps/web
-pnpm install
-pnpm dev --host 127.0.0.1 --port 5174
 ```
 
 Open `http://127.0.0.1:5174`. The UI calls `http://localhost:8000/api/v1` unless `VITE_API_URL` overrides it.
